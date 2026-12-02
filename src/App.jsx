@@ -1034,7 +1034,7 @@ function App() {
       )}
       <aside
         id="app-sidebar"
-        className={`sidebar ${isMobileMenuOpen ? 'sidebar-open' : ''}`}
+        className={`sidebar md:tw-sticky md:tw-top-0 md:tw-h-screen md:tw-overflow-y-auto md:tw-shrink-0 ${isMobileMenuOpen ? 'sidebar-open' : ''}`}
       >
 
         <div className="brand">
