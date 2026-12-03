@@ -16,6 +16,17 @@ import Papa from 'papaparse'
 
 const bidangOptions = ['Dayasos', 'Rehsos', 'UPTD PPA', 'KHP2HA', 'P3A', 'PSKB']
 const dayasosCategoryOptions = ['Lembaga (LKS)', 'TKSK', 'KAT', 'LK3', 'TMP']
+const rehsosCategoryOptions = [
+  'Pendamping ODGJ',
+  'Penyediaan Permakanan',
+  'Alat Bantu',
+  'Bimsos',
+  'BFMST',
+  'Rujukan',
+  'LUT',
+  'AT',
+  'PDT'
+]
 const dataStorageKey = 'data_gis_dinsos'
 const legacyDataStorageKey = 'csvDatasets'
 
@@ -177,6 +188,7 @@ function AdminDashboard() {
   const fileInputRef = useRef(null)
   const [selectedBidang, setSelectedBidang] = useState('')
   const [selectedDayasosCategory, setSelectedDayasosCategory] = useState('')
+  const [selectedRehsosCategory, setSelectedRehsosCategory] = useState('')
   const [file, setFile] = useState(null)
   const [isUploading, setIsUploading] = useState(false)
   const [notification, setNotification] = useState(null)
@@ -207,7 +219,11 @@ function AdminDashboard() {
         throw new Error('File spreadsheet tidak berisi baris data.')
       }
 
-      const defaultCategory = selectedBidang === 'Dayasos' ? selectedDayasosCategory : ''
+      const defaultCategory = selectedBidang === 'Dayasos'
+        ? selectedDayasosCategory
+        : selectedBidang === 'Rehsos'
+          ? selectedRehsosCategory
+          : ''
       const { records, errors } = mapRows(rows, selectedBidang, defaultCategory)
       if (errors.length > 0) {
         throw new Error(`Data spreadsheet tidak disimpan:\n${errors.join('\n')}`)
@@ -400,6 +416,42 @@ function AdminDashboard() {
                           Pilih kategori Dayasos
                         </option>
                         {dayasosCategoryOptions.map((category) => (
+                          <option className="tw-bg-zinc-900" key={category} value={category}>
+                            {category}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        className="tw-pointer-events-none tw-absolute tw-right-3.5 tw-top-1/2 -tw-translate-y-1/2 tw-text-slate-500"
+                        size={16}
+                      />
+                    </div>
+                    <p className="tw-mt-1.5 tw-text-xs tw-text-slate-500">
+                      Digunakan jika kolom jenis_kategori pada spreadsheet kosong.
+                    </p>
+                  </div>
+                )}
+
+                {selectedBidang === 'Rehsos' && (
+                  <div>
+                    <label
+                      className="tw-mb-2 tw-block tw-text-sm tw-font-medium tw-text-slate-200"
+                      htmlFor="admin-rehsos-category"
+                    >
+                      Jenis Kategori Data
+                    </label>
+                    <div className="tw-relative">
+                      <select
+                        className="tw-w-full tw-appearance-none tw-rounded-lg tw-border tw-border-slate-700 tw-bg-zinc-900 tw-px-4 tw-py-3 tw-pr-11 tw-text-sm tw-text-white tw-outline-none tw-transition focus:tw-border-indigo-400 focus:tw-ring-4 focus:tw-ring-indigo-500/15 disabled:tw-cursor-not-allowed disabled:tw-opacity-60"
+                        disabled={isUploading}
+                        id="admin-rehsos-category"
+                        onChange={(event) => setSelectedRehsosCategory(event.target.value)}
+                        value={selectedRehsosCategory}
+                      >
+                        <option className="tw-bg-zinc-900" value="">
+                          Pilih kategori Rehsos
+                        </option>
+                        {rehsosCategoryOptions.map((category) => (
                           <option className="tw-bg-zinc-900" key={category} value={category}>
                             {category}
                           </option>

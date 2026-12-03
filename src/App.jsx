@@ -154,6 +154,17 @@ const bidangMenus = [
 
 const statisticIcons = [MapPin, Layers, MapIcon];
 const dayasosCategories = ['LKS', 'TKSK', 'KAT', 'LK3', 'TMP'];
+const rehsosCategories = [
+  'Pendamping ODGJ',
+  'Penyediaan Permakanan',
+  'Alat Bantu',
+  'Bimsos',
+  'BFMST',
+  'Rujukan',
+  'LUT',
+  'AT',
+  'PDT'
+];
 const MAP_INITIAL_CENTER = [-8.65, 119.9];
 const MAP_INITIAL_ZOOM = 10;
 
@@ -354,6 +365,10 @@ function getLocationCategories(location, menuId) {
 function getLayerCategories(menuId, locations) {
   if (menuId === 'dayasos') {
     return dayasosCategories;
+  }
+
+  if (menuId === 'rehsos') {
+    return rehsosCategories;
   }
 
   if (menuId === 'uptd-ppa') {
