@@ -17,5 +17,27 @@ CREATE INDEX lokasi_kegiatan_bidang_tahun_idx
 
 ALTER TABLE public.lokasi_kegiatan ENABLE ROW LEVEL SECURITY;
 
--- Add narrowly scoped policies after deciding which staff roles may access each bidang.
+GRANT SELECT ON public.lokasi_kegiatan TO anon, authenticated;
+
+CREATE POLICY "Public can read activity locations"
+  ON public.lokasi_kegiatan
+  FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'lokasi_kegiatan'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime
+      ADD TABLE public.lokasi_kegiatan;
+  END IF;
+END;
+$$;
+
 -- Do not store identifying or sensitive case information in detail_informasi.

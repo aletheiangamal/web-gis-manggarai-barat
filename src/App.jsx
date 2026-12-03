@@ -52,6 +52,7 @@ import 'react-leaflet-cluster/dist/assets/MarkerCluster.css';
 import 'react-leaflet-cluster/dist/assets/MarkerCluster.Default.css';
 import './index.css';
 import { useAuth } from './useAuth.js';
+import { supabase } from './supabaseClient.js';
 import { union } from '@turf/union';
 import { difference } from '@turf/difference';
 
@@ -167,6 +168,44 @@ const rehsosCategories = [
 ];
 const MAP_INITIAL_CENTER = [-8.65, 119.9];
 const MAP_INITIAL_ZOOM = 10;
+const LOCATION_QUERY_PAGE_SIZE = 1000;
+const SUPABASE_CONFIG_ERROR =
+  'Supabase belum dikonfigurasi. Periksa VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY.';
+
+function normalizeSupabaseLocation(location) {
+  const details = location.detail_informasi &&
+    typeof location.detail_informasi === 'object' &&
+    !Array.isArray(location.detail_informasi)
+    ? location.detail_informasi
+    : {};
+
+  return { ...details, ...location };
+}
+
+async function fetchAllSupabaseLocations() {
+  const locations = [];
+  let pageStart = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('lokasi_kegiatan')
+      .select('*')
+      .order('created_at', { ascending: true })
+      .range(pageStart, pageStart + LOCATION_QUERY_PAGE_SIZE - 1);
+
+    if (error) {
+      throw new Error(`Gagal memuat data lokasi dari Supabase: ${error.message}`);
+    }
+
+    const page = data ?? [];
+    locations.push(...page.map(normalizeSupabaseLocation));
+    if (page.length < LOCATION_QUERY_PAGE_SIZE) {
+      return locations;
+    }
+
+    pageStart += LOCATION_QUERY_PAGE_SIZE;
+  }
+}
 
 function normalizeIdentifier(value) {
   return String(value).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -632,8 +671,10 @@ function App() {
   const [searchSelection, setSearchSelection] = useState(null);
   const [mapLocations, setMapLocations] = useState([]);
   const [chartAreaLevel, setChartAreaLevel] = useState('kecamatan');
-  const [isLoadingLocations, setIsLoadingLocations] = useState(true);
-  const [mapDataError, setMapDataError] = useState('');
+  const [isLoadingLocations, setIsLoadingLocations] = useState(Boolean(supabase));
+  const [mapDataError, setMapDataError] = useState(
+    supabase ? '' : SUPABASE_CONFIG_ERROR
+  );
   const [enabledLayers, setEnabledLayers] = useState({});
   const [hasAgencyLogo, setHasAgencyLogo] = useState(true);
   const markerRefs = useRef(new Map());
@@ -878,51 +919,75 @@ function App() {
   }
 
   useEffect(() => {
-    function loadCsvDatasets() {
-      setIsLoadingLocations(true);
-      setMapDataError('');
+    let isMounted = true;
 
-      try {
-        const storedData = window.localStorage.getItem('data_gis_dinsos') ??
-          window.localStorage.getItem('csvDatasets');
-        if (!storedData) {
-          setMapLocations([]);
-          return;
+    if (!supabase) return undefined;
+
+    function handleLocationChange(payload) {
+      if (payload.eventType === 'DELETE') {
+        const deletedId = payload.old?.id;
+        setMapLocations((currentLocations) =>
+          currentLocations.filter((location) => location.id !== deletedId)
+        );
+        return;
+      }
+
+      const updatedLocation = normalizeSupabaseLocation(payload.new);
+      setMapLocations((currentLocations) => {
+        const existingIndex = currentLocations.findIndex(
+          (location) => location.id === updatedLocation.id
+        );
+        if (existingIndex === -1) {
+          return [...currentLocations, updatedLocation];
         }
 
-        const parsedData = JSON.parse(storedData);
-        setMapLocations(Array.isArray(parsedData) ? parsedData : []);
-      } catch (error) {
+        return currentLocations.map((location, index) =>
+          index === existingIndex ? updatedLocation : location
+        );
+      });
+    }
+
+    const locationChannel = supabase
+      .channel('public-lokasi-kegiatan')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'lokasi_kegiatan' },
+        handleLocationChange
+      )
+      .subscribe((status, error) => {
+        if (!isMounted) return;
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          const message = error?.message || `Status langganan: ${status}`;
+          console.error('Gagal berlangganan perubahan lokasi Supabase:', message);
+          setMapDataError(`Pembaruan real-time Supabase gagal: ${message}`);
+        }
+      });
+
+    fetchAllSupabaseLocations()
+      .then((locations) => {
+        if (!isMounted) return;
+        setMapLocations(locations);
+        setMapDataError('');
+      })
+      .catch((error) => {
+        if (!isMounted) return;
+        console.error('Gagal memuat data lokasi dari Supabase:', error);
         setMapLocations([]);
         setMapDataError(
           error instanceof Error
             ? error.message
-            : 'Gagal membaca data CSV dari browser.'
+            : 'Gagal memuat data lokasi dari Supabase.'
         );
-      } finally {
-        setIsLoadingLocations(false);
-      }
-    }
-
-    function handleStorageChange(event) {
-      if (
-        event.key === 'data_gis_dinsos' ||
-        event.key === 'csvDatasets' ||
-        event.key === null
-      ) {
-        loadCsvDatasets();
-      }
-    }
-
-    loadCsvDatasets();
-    window.addEventListener('storage', handleStorageChange);
-    window.addEventListener('dataGisDinsosUpdated', loadCsvDatasets);
-    window.addEventListener('csvDatasetsUpdated', loadCsvDatasets);
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsLoadingLocations(false);
+        }
+      });
 
     return () => {
-      window.removeEventListener('storage', handleStorageChange);
-      window.removeEventListener('dataGisDinsosUpdated', loadCsvDatasets);
-      window.removeEventListener('csvDatasetsUpdated', loadCsvDatasets);
+      isMounted = false;
+      supabase.removeChannel(locationChannel);
     };
   }, []);
 

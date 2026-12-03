@@ -20,8 +20,8 @@ If you are developing a production application, we recommend using TypeScript wi
 Skema PostgreSQL untuk Supabase tersedia di [`supabase/schema.sql`](./supabase/schema.sql). Jalankan sekali melalui SQL Editor Supabase.
 
 - Satu tabel `lokasi_kegiatan` menampung enam bidang: Dayasos, Rehsos, UPTD PPA, KHP2HA, P3A, dan PSKB. Tabel mewajibkan koordinat, nama lokasi/bidang, detail JSONB, dan tahun kegiatan.
-- Peta memuat kolom lokasi yang diperlukan dari Supabase dengan `useEffect`, lalu mencocokkan `nama_bidang` ke kontrol Manajemen Layer. Data dimuat ulang ketika menu berpindah.
-- Row Level Security (RLS) aktif tanpa kebijakan akses bawaan, sehingga akses melalui API belum diizinkan sampai kebijakan `SELECT` yang sesuai peran ditambahkan. Data UPTD PPA dapat sangat sensitif; jangan menyimpan identitas korban atau informasi pribadi yang tidak diperlukan di `detail_informasi`.
+- Peta selalu mengambil seluruh baris `lokasi_kegiatan` secara langsung dari Supabase saat halaman dimuat, termasuk untuk pengunjung anonim, lalu mencocokkan `nama_bidang` ke kontrol Manajemen Layer. Perubahan tabel juga diterima melalui Supabase Realtime.
+- Skema memberi akses `SELECT` kepada peran `anon` dan `authenticated` agar peta publik dan admin membaca data yang sama. Tinjau data yang tersimpan sebelum mengaktifkan kebijakan ini: Data UPTD PPA dapat sangat sensitif; jangan menyimpan identitas korban atau informasi pribadi yang tidak diperlukan di `detail_informasi`.
 
 ## Konfigurasi Supabase
 
@@ -46,4 +46,4 @@ const result = await importCsvToSupabase(file, 'Dayasos')
 console.log(`${result.jumlahDataDiimpor} baris berhasil diimpor`)
 ```
 
-Tambahkan kebijakan RLS yang membatasi `INSERT` sesuai autentikasi dan peran admin sebelum fungsi dipakai; skema tidak membuat kebijakan akses terbuka secara otomatis.
+Tambahkan kebijakan RLS yang membatasi `INSERT` sesuai autentikasi dan peran admin sebelum fungsi dipakai. Kebijakan `SELECT` publik pada skema hanya untuk menampilkan lokasi di peta; kebijakan itu tidak memberikan izin tulis.
