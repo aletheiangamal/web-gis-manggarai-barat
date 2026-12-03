@@ -35,7 +35,7 @@ import { supabase } from './supabaseClient'
 
 ### Impor CSV oleh admin
 
-Halaman Dashboard Admin menerima file CSV, XLSX, dan XLS. Fungsi `importCsvToSupabase` di `src/importCsvToSupabase.js` menyimpan unggahan langsung ke `lokasi_kegiatan`. Kolom lokasi memerlukan `latitude` (atau `lat`/`lintang`), `longitude` (atau `lon`/`bujur`), dan `nama_lokasi` (atau `lokasi`); tahun kosong menggunakan 2026. Kolom `jenis_kategori` (atau `kategori`) disimpan bersama kolom lain di `detail_informasi`. Impor mengganti data lama hanya untuk bidang dan kategori yang tercakup; jika tidak ada kategori, seluruh data bidang yang dipilih diganti.
+Halaman Dashboard Admin menerima file CSV, XLSX, dan XLS. Fungsi `importCsvToSupabase` di `src/importCsvToSupabase.js` menyimpan unggahan langsung ke `lokasi_kegiatan`. Kolom lokasi memerlukan `latitude` (atau `lat`/`lintang`), `longitude` (atau `lon`/`bujur`), dan `nama_lokasi` (atau `lokasi`); tahun kosong menggunakan 2026. Kolom `jenis_kategori` (atau `kategori`) disimpan bersama kolom lain di `detail_informasi`. Impor mengganti data lama hanya untuk bidang dan kategori yang tercakup; jika tidak ada kategori, seluruh data bidang yang dipilih diganti, kecuali untuk PSKB yang mensyaratkan kategori pada setiap baris agar kategori lain tidak terhapus.
 
 Terapkan grant dan kebijakan `INSERT`/`DELETE` di `supabase/schema.sql` pada proyek Supabase sebelum memakai unggah; kebijakan yang diberikan mengizinkan semua pengguna terautentikasi sehingga akses akun admin harus dibatasi.
 

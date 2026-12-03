@@ -231,6 +231,15 @@ export async function importCsvToSupabase(file, namaBidang, defaultCategory = ''
     throw new Error(`Data spreadsheet tidak disimpan:\n${errors.join('\n')}`)
   }
 
+  if (
+    namaBidang === 'PSKB' &&
+    records.some(({ detail_informasi: details }) => !getStoredCategory(details))
+  ) {
+    throw new Error(
+      'Setiap baris PSKB harus memiliki jenis_kategori di spreadsheet atau kategori default yang dipilih.'
+    )
+  }
+
   const categoriesToReplace = new Set(
     records
       .map(({ detail_informasi: details }) => getStoredCategory(details))

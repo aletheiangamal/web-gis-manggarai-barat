@@ -166,6 +166,13 @@ const rehsosCategories = [
   'AT',
   'PDT'
 ];
+const pskbCategories = [
+  'Bantuan Sosial Korban Bencana Terdampak',
+  'Bantuan Sosial PKH',
+  'Bantuan Sosial Sembako',
+  'Program Bantuan Iuran Jaminan Kesehatan (PBI)',
+  'Kegiatan Pelatihan/Bimtek'
+];
 const MAP_INITIAL_CENTER = [-8.65, 119.9];
 const MAP_INITIAL_ZOOM = 10;
 const LOCATION_QUERY_PAGE_SIZE = 1000;
@@ -410,6 +417,10 @@ function getLayerCategories(menuId, locations) {
     return rehsosCategories;
   }
 
+  if (menuId === 'pskb') {
+    return pskbCategories;
+  }
+
   if (menuId === 'uptd-ppa') {
     const statuses = ['Belum ditangani', 'Sedang ditangani', 'Sudah ditangani'];
     return locations.some((location) =>
@@ -435,6 +446,10 @@ function belongsToBidang(location, bidangId) {
 function getPercentageCategories(menuId, locations) {
   if (menuId === 'dayasos') {
     return dayasosCategories;
+  }
+
+  if (menuId === 'pskb') {
+    return pskbCategories;
   }
 
   const categories = new Set();

@@ -27,6 +27,13 @@ const rehsosCategoryOptions = [
   'AT',
   'PDT'
 ]
+const pskbCategoryOptions = [
+  'Bantuan Sosial Korban Bencana Terdampak',
+  'Bantuan Sosial PKH',
+  'Bantuan Sosial Sembako',
+  'Program Bantuan Iuran Jaminan Kesehatan (PBI)',
+  'Kegiatan Pelatihan/Bimtek'
+]
 const dataStorageKey = 'data_gis_dinsos'
 const legacyDataStorageKey = 'csvDatasets'
 
@@ -41,6 +48,7 @@ function AdminDashboard() {
   const [selectedBidang, setSelectedBidang] = useState('')
   const [selectedDayasosCategory, setSelectedDayasosCategory] = useState('')
   const [selectedRehsosCategory, setSelectedRehsosCategory] = useState('')
+  const [selectedPskbCategory, setSelectedPskbCategory] = useState('')
   const [file, setFile] = useState(null)
   const [isUploading, setIsUploading] = useState(false)
   const [notification, setNotification] = useState(null)
@@ -70,7 +78,9 @@ function AdminDashboard() {
         ? selectedDayasosCategory
         : selectedBidang === 'Rehsos'
           ? selectedRehsosCategory
-          : ''
+          : selectedBidang === 'PSKB'
+            ? selectedPskbCategory
+            : ''
       const { jumlahDataDiimpor } = await importCsvToSupabase(
         file,
         selectedBidang,
@@ -278,6 +288,42 @@ function AdminDashboard() {
                           Pilih kategori Rehsos
                         </option>
                         {rehsosCategoryOptions.map((category) => (
+                          <option className="tw-bg-zinc-900" key={category} value={category}>
+                            {category}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        className="tw-pointer-events-none tw-absolute tw-right-3.5 tw-top-1/2 -tw-translate-y-1/2 tw-text-slate-500"
+                        size={16}
+                      />
+                    </div>
+                    <p className="tw-mt-1.5 tw-text-xs tw-text-slate-500">
+                      Digunakan jika kolom jenis_kategori pada spreadsheet kosong.
+                    </p>
+                  </div>
+                )}
+
+                {selectedBidang === 'PSKB' && (
+                  <div>
+                    <label
+                      className="tw-mb-2 tw-block tw-text-sm tw-font-medium tw-text-slate-200"
+                      htmlFor="admin-pskb-category"
+                    >
+                      Jenis Kategori Data
+                    </label>
+                    <div className="tw-relative">
+                      <select
+                        className="tw-w-full tw-appearance-none tw-rounded-lg tw-border tw-border-slate-700 tw-bg-zinc-900 tw-px-4 tw-py-3 tw-pr-11 tw-text-sm tw-text-white tw-outline-none tw-transition focus:tw-border-indigo-400 focus:tw-ring-4 focus:tw-ring-indigo-500/15 disabled:tw-cursor-not-allowed disabled:tw-opacity-60"
+                        disabled={isUploading}
+                        id="admin-pskb-category"
+                        onChange={(event) => setSelectedPskbCategory(event.target.value)}
+                        value={selectedPskbCategory}
+                      >
+                        <option className="tw-bg-zinc-900" value="">
+                          Pilih kategori PSKB
+                        </option>
+                        {pskbCategoryOptions.map((category) => (
                           <option className="tw-bg-zinc-900" key={category} value={category}>
                             {category}
                           </option>
