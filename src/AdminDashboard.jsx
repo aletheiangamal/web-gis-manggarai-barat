@@ -224,10 +224,18 @@ function AdminDashboard() {
         : selectedBidang === 'Rehsos'
           ? selectedRehsosCategory
           : ''
+      const hasCategoryData = Boolean(defaultCategory.trim()) || rows.some((row) =>
+        getRowValue(row, ['jenis_kategori', 'jenis kategori', 'kategori'])
+      )
       const { records, errors } = mapRows(rows, selectedBidang, defaultCategory)
       if (errors.length > 0) {
         throw new Error(`Data spreadsheet tidak disimpan:\n${errors.join('\n')}`)
       }
+      const categoriesToReplace = new Set(
+        records
+          .map((record) => String(record.jenis_kategori ?? '').trim())
+          .filter(Boolean)
+      )
 
       let existingRecords = []
       const storedData = window.localStorage.getItem(dataStorageKey) ??
@@ -244,7 +252,15 @@ function AdminDashboard() {
       }
 
       const combinedRecords = [
-        ...existingRecords.filter((record) => record?.nama_bidang !== selectedBidang),
+        ...existingRecords.filter((record) => {
+          if (record?.nama_bidang !== selectedBidang) {
+            return true
+          }
+          if (!hasCategoryData) {
+            return false
+          }
+          return !categoriesToReplace.has(String(record?.jenis_kategori ?? '').trim())
+        }),
         ...records
       ]
       window.localStorage.setItem(dataStorageKey, JSON.stringify(combinedRecords))
