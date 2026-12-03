@@ -21,7 +21,7 @@ Skema PostgreSQL untuk Supabase tersedia di [`supabase/schema.sql`](./supabase/s
 
 - Satu tabel `lokasi_kegiatan` menampung enam bidang: Dayasos, Rehsos, UPTD PPA, KHP2HA, P3A, dan PSKB. Tabel mewajibkan koordinat, nama lokasi/bidang, detail JSONB, dan tahun kegiatan.
 - Peta selalu mengambil seluruh baris `lokasi_kegiatan` secara langsung dari Supabase saat halaman dimuat, termasuk untuk pengunjung anonim, lalu mencocokkan `nama_bidang` ke kontrol Manajemen Layer. Perubahan tabel juga diterima melalui Supabase Realtime.
-- Skema memberi akses `SELECT` kepada peran `anon` dan `authenticated` agar peta publik dan admin membaca data yang sama. Tinjau data yang tersimpan sebelum mengaktifkan kebijakan ini: Data UPTD PPA dapat sangat sensitif; jangan menyimpan identitas korban atau informasi pribadi yang tidak diperlukan di `detail_informasi`.
+- Skema memberi akses `SELECT` kepada peran `anon` dan `authenticated`, serta akses `INSERT`/`DELETE` kepada pengguna terautentikasi untuk impor penggantian kategori. Batasi akun yang dapat masuk ke admin; kebijakan tulis ini berlaku untuk semua pengguna Supabase terautentikasi. Tinjau data sebelum mengaktifkan akses baca publik: Data UPTD PPA dapat sangat sensitif; jangan menyimpan identitas korban atau informasi pribadi yang tidak diperlukan di `detail_informasi`.
 
 ## Konfigurasi Supabase
 
@@ -35,15 +35,13 @@ import { supabase } from './supabaseClient'
 
 ### Impor CSV oleh admin
 
-Halaman Dashboard Admin tersedia dari menu aplikasi dan menerima file CSV (`.csv`, bukan `.xlsx`). Fungsi `importCsvToSupabase` di `src/importCsvToSupabase.js` menerima `File` dan nama bidang yang dipilih. CSV perlu memiliki kolom `latitude` (atau `lat`/`lintang`), `longitude` (atau `lon`/`bujur`), `nama_lokasi` (atau `lokasi`), dan `tahun_kegiatan` (atau `tahun`). Kolom lain disimpan ke `detail_informasi`; kolom `detail_informasi` sendiri boleh berisi objek JSON.
+Halaman Dashboard Admin menerima file CSV, XLSX, dan XLS. Fungsi `importCsvToSupabase` di `src/importCsvToSupabase.js` menyimpan unggahan langsung ke `lokasi_kegiatan`. Kolom lokasi memerlukan `latitude` (atau `lat`/`lintang`), `longitude` (atau `lon`/`bujur`), dan `nama_lokasi` (atau `lokasi`); tahun kosong menggunakan 2026. Kolom `jenis_kategori` (atau `kategori`) disimpan bersama kolom lain di `detail_informasi`. Impor mengganti data lama hanya untuk bidang dan kategori yang tercakup; jika tidak ada kategori, seluruh data bidang yang dipilih diganti.
 
-Panggil fungsi ini dari handler unggah yang hanya tersedia bagi admin. Fungsi membatalkan seluruh impor jika koordinat kosong/tidak valid atau data wajib lain bermasalah.
+Terapkan grant dan kebijakan `INSERT`/`DELETE` di `supabase/schema.sql` pada proyek Supabase sebelum memakai unggah; kebijakan yang diberikan mengizinkan semua pengguna terautentikasi sehingga akses akun admin harus dibatasi.
 
 ```js
 import { importCsvToSupabase } from './importCsvToSupabase.js'
 
-const result = await importCsvToSupabase(file, 'Dayasos')
+const result = await importCsvToSupabase(file, 'Dayasos', 'Lembaga (LKS)')
 console.log(`${result.jumlahDataDiimpor} baris berhasil diimpor`)
 ```
-
-Tambahkan kebijakan RLS yang membatasi `INSERT` sesuai autentikasi dan peran admin sebelum fungsi dipakai. Kebijakan `SELECT` publik pada skema hanya untuk menampilkan lokasi di peta; kebijakan itu tidak memberikan izin tulis.

@@ -963,30 +963,38 @@ function App() {
         }
       });
 
-    fetchAllSupabaseLocations()
-      .then((locations) => {
-        if (!isMounted) return;
-        setMapLocations(locations);
-        setMapDataError('');
-      })
-      .catch((error) => {
-        if (!isMounted) return;
-        console.error('Gagal memuat data lokasi dari Supabase:', error);
-        setMapLocations([]);
-        setMapDataError(
-          error instanceof Error
-            ? error.message
-            : 'Gagal memuat data lokasi dari Supabase.'
-        );
-      })
-      .finally(() => {
-        if (isMounted) {
-          setIsLoadingLocations(false);
-        }
-      });
+    function refreshLocations() {
+      setIsLoadingLocations(true);
+      setMapDataError('');
+      fetchAllSupabaseLocations()
+        .then((locations) => {
+          if (!isMounted) return;
+          setMapLocations(locations);
+          setMapDataError('');
+        })
+        .catch((error) => {
+          if (!isMounted) return;
+          console.error('Gagal memuat data lokasi dari Supabase:', error);
+          setMapLocations([]);
+          setMapDataError(
+            error instanceof Error
+              ? error.message
+              : 'Gagal memuat data lokasi dari Supabase.'
+          );
+        })
+        .finally(() => {
+          if (isMounted) {
+            setIsLoadingLocations(false);
+          }
+        });
+    }
+
+    window.addEventListener('supabaseLocationsUpdated', refreshLocations);
+    refreshLocations();
 
     return () => {
       isMounted = false;
+      window.removeEventListener('supabaseLocationsUpdated', refreshLocations);
       supabase.removeChannel(locationChannel);
     };
   }, []);

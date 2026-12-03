@@ -18,11 +18,24 @@ CREATE INDEX lokasi_kegiatan_bidang_tahun_idx
 ALTER TABLE public.lokasi_kegiatan ENABLE ROW LEVEL SECURITY;
 
 GRANT SELECT ON public.lokasi_kegiatan TO anon, authenticated;
+GRANT INSERT, DELETE ON public.lokasi_kegiatan TO authenticated;
 
 CREATE POLICY "Public can read activity locations"
   ON public.lokasi_kegiatan
   FOR SELECT
   TO anon, authenticated
+  USING (true);
+
+CREATE POLICY "Authenticated users can insert activity locations"
+  ON public.lokasi_kegiatan
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (true);
+
+CREATE POLICY "Authenticated users can delete activity locations"
+  ON public.lokasi_kegiatan
+  FOR DELETE
+  TO authenticated
   USING (true);
 
 DO $$

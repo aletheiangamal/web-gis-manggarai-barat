@@ -1,4 +1,5 @@
 import Papa from 'papaparse'
+import { supabase } from './supabaseClient.js'
 
 const bidangValid = new Set([
   'Dayasos',
@@ -12,10 +13,10 @@ const bidangValid = new Set([
 const csvFields = {
   latitude: ['latitude', 'lat', 'lintang'],
   longitude: ['longitude', 'long', 'lon', 'lng', 'bujur'],
-  namaLokasi: ['nama_lokasi', 'nama lokasi', 'lokasi', 'nama_tempat', 'location'],
-  tahunKegiatan: ['tahun_kegiatan', 'tahun kegiatan', 'tahun', 'year'],
+  namaLokasi: ['nama_lokasi', 'nama lokasi', 'lokasi', 'nama_tempat', 'location', 'Nama LKS'],
+  tahunKegiatan: ['tahun_kegiatan', 'tahun kegiatan', 'tahun', 'year', 'Tahun Berdiri LKS'],
   detailInformasi: ['detail_informasi', 'detail informasi'],
-  namaBidang: ['nama_bidang', 'nama bidang']
+  kategori: ['jenis_kategori', 'jenis kategori', 'kategori']
 }
 
 const reservedHeaders = new Set([
@@ -69,7 +70,29 @@ function parseCsvFile(file) {
   })
 }
 
-function getDetailInformasi(row, rowNumber, errors) {
+async function parseSpreadsheetFile(file) {
+  const extension = file.name.split('.').pop()?.toLowerCase()
+
+  if (extension === 'csv') {
+    return parseCsvFile(file)
+  }
+  if (extension === 'xlsx' || extension === 'xls') {
+    const XLSX = await import('xlsx')
+    const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' })
+    const firstSheetName = workbook.SheetNames[0]
+    if (!firstSheetName) {
+      throw new Error('Berkas Excel tidak memiliki sheet.')
+    }
+    return XLSX.utils.sheet_to_json(workbook.Sheets[firstSheetName], {
+      defval: '',
+      raw: true
+    })
+  }
+
+  throw new Error('Format file tidak didukung. Pilih file .csv, .xlsx, atau .xls.')
+}
+
+function getDetailInformasi(row, rowNumber, errors, jenisKategori) {
   const detailText = getCsvValue(row, csvFields.detailInformasi)
   let detail = {}
 
@@ -94,17 +117,25 @@ function getDetailInformasi(row, rowNumber, errors) {
     )
   )
 
-  return { ...detail, ...extraFields }
+  return {
+    ...detail,
+    ...extraFields,
+    ...(jenisKategori ? { jenis_kategori: jenisKategori } : {})
+  }
 }
 
-function mapCsvRow(row, rowNumber, namaBidang, errors) {
+function mapSpreadsheetRow(row, rowNumber, namaBidang, defaultCategory, errors) {
   const latitudeText = getCsvValue(row, csvFields.latitude)
   const longitudeText = getCsvValue(row, csvFields.longitude)
   const latitude = Number(latitudeText)
   const longitude = Number(longitudeText)
   const namaLokasi = getCsvValue(row, csvFields.namaLokasi)
-  const tahunText = getCsvValue(row, csvFields.tahunKegiatan)
-  const tahunKegiatan = Number(tahunText)
+  const yearText = getCsvValue(row, csvFields.tahunKegiatan)
+  const yearMatch = yearText.match(/\d{4}/)
+  const tahunKegiatan = yearMatch ? Number(yearMatch[0]) : 2026
+  const jenisKategori = getCsvValue(row, csvFields.kategori) ||
+    defaultCategory ||
+    (getCsvValue(row, ['Nama LKS']) ? 'Lembaga (LKS)' : '')
   const initialErrorCount = errors.length
 
   if (!latitudeText || !Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
@@ -116,11 +147,11 @@ function mapCsvRow(row, rowNumber, namaBidang, errors) {
   if (!namaLokasi) {
     errors.push(`Baris data ${rowNumber}: nama_lokasi wajib diisi.`)
   }
-  if (!tahunText || !Number.isInteger(tahunKegiatan) || tahunKegiatan < 1900 || tahunKegiatan > 9999) {
+  if (!Number.isInteger(tahunKegiatan) || tahunKegiatan < 1900 || tahunKegiatan > 9999) {
     errors.push(`Baris data ${rowNumber}: tahun_kegiatan harus berupa tahun bulat antara 1900 dan 9999.`)
   }
 
-  const detailInformasi = getDetailInformasi(row, rowNumber, errors)
+  const detailInformasi = getDetailInformasi(row, rowNumber, errors, jenisKategori)
   if (errors.length > initialErrorCount) {
     return null
   }
@@ -135,35 +166,79 @@ function mapCsvRow(row, rowNumber, namaBidang, errors) {
   }
 }
 
-export async function importCsvToSupabase(file, namaBidang) {
-  if (!file || typeof file.text !== 'function') {
-    throw new Error('Pilih file CSV yang valid untuk diimpor.')
-  }
-  if (file.name && !file.name.toLowerCase().endsWith('.csv')) {
-    throw new Error('Format file tidak didukung. Pilih file CSV (.csv).')
-  }
-  if (!bidangValid.has(namaBidang)) {
-    throw new Error('Pilih nama bidang yang valid sebelum mengimpor CSV.')
+function getStoredCategory(details) {
+  const categoryEntry = Object.entries(details ?? {}).find(([key]) =>
+    ['jeniskategori', 'kategori'].includes(normalizeHeader(key))
+  )
+  return String(categoryEntry?.[1] ?? '').trim()
+}
+
+async function getReplacedLocationIds(namaBidang, categoriesToReplace) {
+  const { data: existingLocations, error: fetchError } = await supabase
+    .from('lokasi_kegiatan')
+    .select('id, detail_informasi')
+    .eq('nama_bidang', namaBidang)
+
+  if (fetchError) {
+    throw new Error(`Gagal memeriksa data lama di Supabase: ${fetchError.message}`)
   }
 
-  const rows = await parseCsvFile(file)
+  return (existingLocations ?? [])
+    .filter(({ detail_informasi }) =>
+      categoriesToReplace.size === 0 ||
+      categoriesToReplace.has(getStoredCategory(detail_informasi))
+    )
+    .map(({ id }) => id)
+}
+
+async function deleteLocationsByIds(idsToDelete) {
+  for (let index = 0; index < idsToDelete.length; index += 500) {
+    const { error } = await supabase
+      .from('lokasi_kegiatan')
+      .delete()
+      .in('id', idsToDelete.slice(index, index + 500))
+
+    if (error) {
+      throw new Error(
+        `Data baru sudah tersimpan, tetapi data lama gagal dihapus dari Supabase: ${error.message}`
+      )
+    }
+  }
+}
+
+export async function importCsvToSupabase(file, namaBidang, defaultCategory = '') {
+  if (!file || typeof file.arrayBuffer !== 'function') {
+    throw new Error('Pilih file spreadsheet yang valid untuk diimpor.')
+  }
+  if (!bidangValid.has(namaBidang)) {
+    throw new Error('Pilih nama bidang yang valid sebelum mengimpor.')
+  }
+  if (!supabase) {
+    throw new Error('Supabase belum dikonfigurasi. Periksa VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY.')
+  }
+
+  const rows = await parseSpreadsheetFile(file)
   if (rows.length === 0) {
-    throw new Error('File CSV tidak berisi baris data.')
+    throw new Error('File spreadsheet tidak berisi baris data.')
   }
 
   const errors = []
   const records = rows.map((row, index) =>
-    mapCsvRow(row, index + 1, namaBidang, errors)
+    mapSpreadsheetRow(row, index + 1, namaBidang, defaultCategory, errors)
   )
 
   if (errors.length > 0) {
-    throw new Error(`CSV tidak diimpor:\n${errors.join('\n')}`)
+    throw new Error(`Data spreadsheet tidak disimpan:\n${errors.join('\n')}`)
   }
 
-  const { supabase } = await import('./supabaseClient.js')
-  if (!supabase) {
-    throw new Error('Supabase belum dikonfigurasi. Periksa VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY.')
-  }
+  const categoriesToReplace = new Set(
+    records
+      .map(({ detail_informasi: details }) => getStoredCategory(details))
+      .filter(Boolean)
+  )
+
+  const idsToReplace = await getReplacedLocationIds(namaBidang, categoriesToReplace)
+
   const { error } = await supabase
     .from('lokasi_kegiatan')
     .insert(records)
@@ -171,6 +246,8 @@ export async function importCsvToSupabase(file, namaBidang) {
   if (error) {
     throw new Error(`Gagal menyimpan data ke Supabase: ${error.message}`)
   }
+
+  await deleteLocationsByIds(idsToReplace)
 
   return { namaBidang, jumlahDataDiimpor: records.length }
 }

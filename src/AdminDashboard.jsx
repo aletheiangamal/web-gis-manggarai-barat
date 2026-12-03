@@ -12,7 +12,7 @@ import {
   Trash2,
   UploadCloud
 } from 'lucide-react'
-import Papa from 'papaparse'
+import { importCsvToSupabase } from './importCsvToSupabase.js'
 
 const bidangOptions = ['Dayasos', 'Rehsos', 'UPTD PPA', 'KHP2HA', 'P3A', 'PSKB']
 const dayasosCategoryOptions = ['Lembaga (LKS)', 'TKSK', 'KAT', 'LK3', 'TMP']
@@ -34,154 +34,6 @@ function formatFileSize(size) {
   if (size < 1024) return `${size} B`
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
   return `${(size / (1024 * 1024)).toFixed(1)} MB`
-}
-
-function normalizeHeader(header) {
-  return String(header).toLowerCase().replace(/[^a-z0-9]/g, '')
-}
-
-function getRowValue(row, aliases) {
-  const normalizedRow = new Map(
-    Object.entries(row).map(([header, value]) => [normalizeHeader(header), value])
-  )
-
-  for (const alias of aliases) {
-    const value = normalizedRow.get(normalizeHeader(alias))
-    if (value !== undefined && String(value).trim() !== '') {
-      return String(value).trim()
-    }
-  }
-
-  return ''
-}
-
-function parseCsvFile(file) {
-  return new Promise((resolve, reject) => {
-    Papa.parse(file, {
-      header: true,
-      skipEmptyLines: 'greedy',
-      transformHeader: (header) => header.trim(),
-      complete: (result) => {
-        if (result.errors.length > 0) {
-          reject(new Error(
-            `Format CSV tidak valid: ${result.errors
-              .map(({ code, message }) => `${code}: ${message}`)
-              .join('; ')}`
-          ))
-          return
-        }
-        if (!result.meta.fields?.length) {
-          reject(new Error('CSV harus memiliki baris header dan data.'))
-          return
-        }
-        resolve(result.data)
-      },
-      error: (error) => reject(new Error(`Gagal membaca CSV: ${error.message}`))
-    })
-  })
-}
-
-async function parseExcelFile(file) {
-  const XLSX = await import('xlsx')
-  const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' })
-  const firstSheetName = workbook.SheetNames[0]
-  if (!firstSheetName) {
-    throw new Error('Berkas Excel tidak memiliki sheet.')
-  }
-
-  const firstSheet = workbook.Sheets[firstSheetName]
-  return XLSX.utils.sheet_to_json(firstSheet, { defval: '', raw: true })
-}
-
-async function parseSpreadsheetFile(file) {
-  const extension = file.name.split('.').pop()?.toLowerCase()
-
-  if (extension === 'csv') {
-    return parseCsvFile(file)
-  }
-  if (extension === 'xlsx' || extension === 'xls') {
-    return parseExcelFile(file)
-  }
-
-  throw new Error('Format file tidak didukung. Pilih file .csv, .xlsx, atau .xls.')
-}
-
-function mapRows(rows, namaBidang, defaultCategory = '') {
-  const errors = []
-  const records = []
-  const coordinateHeaders = new Set([
-    'latitude', 'lat', 'lintang',
-    '_Lokasi LKS (Titik Koordinat)_latitude',
-    'longitude', 'long', 'lon', 'lng', 'bujur',
-    '_Lokasi LKS (Titik Koordinat)_longitude'
-  ].map(normalizeHeader))
-  const locationHeaders = new Set([
-    'nama_lokasi', 'nama lokasi', 'lokasi', 'nama_tempat', 'location', 'Nama LKS'
-  ].map(normalizeHeader))
-  const yearHeaders = new Set([
-    'tahun_kegiatan', 'tahun kegiatan', 'tahun', 'year', 'Tahun Berdiri LKS'
-  ].map(normalizeHeader))
-  const categoryHeaders = new Set(['jenis_kategori', 'jenis kategori', 'kategori'].map(normalizeHeader))
-  const bidangHeaders = new Set(['nama_bidang', 'nama bidang'].map(normalizeHeader))
-
-  rows.forEach((row, index) => {
-    const rowNumber = index + 1
-    const initialErrorCount = errors.length
-    const latitudeText = getRowValue(row, [
-      'latitude', 'lat', 'lintang',
-      '_Lokasi LKS (Titik Koordinat)_latitude'
-    ])
-    const longitudeText = getRowValue(row, [
-      'longitude', 'long', 'lon', 'lng', 'bujur',
-      '_Lokasi LKS (Titik Koordinat)_longitude'
-    ])
-    const namaLokasi = getRowValue(row, [
-      'nama_lokasi', 'nama lokasi', 'lokasi', 'nama_tempat', 'location', 'Nama LKS'
-    ])
-    const tahunText = getRowValue(row, [
-      'tahun_kegiatan', 'tahun kegiatan', 'tahun', 'year', 'Tahun Berdiri LKS'
-    ])
-    const yearMatch = tahunText.match(/\d{4}/)
-    const tahunKegiatan = yearMatch ? Number(yearMatch[0]) : 2026
-    const jenisKategori = getRowValue(row, ['jenis_kategori', 'jenis kategori', 'kategori']) ||
-      defaultCategory ||
-      (getRowValue(row, ['Nama LKS']) ? 'Lembaga (LKS)' : '')
-    const latitude = Number(latitudeText)
-    const longitude = Number(longitudeText)
-
-    if (!latitudeText || !Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
-      errors.push(`Baris data ${rowNumber}: latitude kosong atau tidak valid (rentang -90 sampai 90).`)
-    }
-    if (!longitudeText || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
-      errors.push(`Baris data ${rowNumber}: longitude kosong atau tidak valid (rentang -180 sampai 180).`)
-    }
-    if (!namaLokasi) {
-      errors.push(`Baris data ${rowNumber}: nama_lokasi wajib diisi.`)
-    }
-
-    if (errors.length === initialErrorCount) {
-      records.push({
-        latitude,
-        longitude,
-        nama_lokasi: namaLokasi,
-        nama_bidang: namaBidang,
-        tahun_kegiatan: tahunKegiatan,
-        jenis_kategori: jenisKategori,
-        detail_informasi: Object.fromEntries(
-          Object.entries(row).filter(([header, value]) =>
-            !coordinateHeaders.has(normalizeHeader(header)) &&
-            !locationHeaders.has(normalizeHeader(header)) &&
-            !yearHeaders.has(normalizeHeader(header)) &&
-            !categoryHeaders.has(normalizeHeader(header)) &&
-            !bidangHeaders.has(normalizeHeader(header)) &&
-            String(value ?? '').trim() !== ''
-          )
-        )
-      })
-    }
-  })
-
-  return { records, errors }
 }
 
 function AdminDashboard() {
@@ -214,64 +66,22 @@ function AdminDashboard() {
 
     setIsUploading(true)
     try {
-      const rows = await parseSpreadsheetFile(file)
-      if (rows.length === 0) {
-        throw new Error('File spreadsheet tidak berisi baris data.')
-      }
-
       const defaultCategory = selectedBidang === 'Dayasos'
         ? selectedDayasosCategory
         : selectedBidang === 'Rehsos'
           ? selectedRehsosCategory
           : ''
-      const hasCategoryData = Boolean(defaultCategory.trim()) || rows.some((row) =>
-        getRowValue(row, ['jenis_kategori', 'jenis kategori', 'kategori'])
+      const { jumlahDataDiimpor } = await importCsvToSupabase(
+        file,
+        selectedBidang,
+        defaultCategory
       )
-      const { records, errors } = mapRows(rows, selectedBidang, defaultCategory)
-      if (errors.length > 0) {
-        throw new Error(`Data spreadsheet tidak disimpan:\n${errors.join('\n')}`)
-      }
-      const categoriesToReplace = new Set(
-        records
-          .map((record) => String(record.jenis_kategori ?? '').trim())
-          .filter(Boolean)
-      )
-
-      let existingRecords = []
-      const storedData = window.localStorage.getItem(dataStorageKey) ??
-        window.localStorage.getItem(legacyDataStorageKey)
-      if (storedData) {
-        try {
-          const parsedData = JSON.parse(storedData)
-          if (Array.isArray(parsedData)) {
-            existingRecords = parsedData
-          }
-        } catch {
-          throw new Error('Data GIS yang tersimpan rusak. Hapus data browser lalu coba lagi.')
-        }
-      }
-
-      const combinedRecords = [
-        ...existingRecords.filter((record) => {
-          if (record?.nama_bidang !== selectedBidang) {
-            return true
-          }
-          if (!hasCategoryData) {
-            return false
-          }
-          return !categoriesToReplace.has(String(record?.jenis_kategori ?? '').trim())
-        }),
-        ...records
-      ]
-      window.localStorage.setItem(dataStorageKey, JSON.stringify(combinedRecords))
-      window.dispatchEvent(new CustomEvent('dataGisDinsosUpdated', {
-        detail: combinedRecords
-      }))
 
       setNotification({
         type: 'success',
-        message: `${records.length} baris dari bidang ${selectedBidang} berhasil menggantikan data sebelumnya.`
+        message: `${jumlahDataDiimpor} baris dari bidang ${selectedBidang} berhasil disimpan ke Supabase.`
       })
+      window.dispatchEvent(new Event('supabaseLocationsUpdated'))
       setFile(null)
       if (fileInputRef.current) fileInputRef.current.value = ''
     } catch (error) {
@@ -287,7 +97,7 @@ function AdminDashboard() {
   }
 
   function handleClearAllData() {
-    if (!window.confirm('Yakin ingin menghapus semua data GIS yang tersimpan di browser?')) {
+    if (!window.confirm('Yakin ingin menghapus data GIS lama yang tersimpan di browser ini? Data Supabase tidak akan terhapus.')) {
       return
     }
 
@@ -295,13 +105,13 @@ function AdminDashboard() {
       window.localStorage.removeItem(dataStorageKey)
       window.localStorage.removeItem(legacyDataStorageKey)
       window.dispatchEvent(new CustomEvent('dataGisDinsosUpdated', { detail: [] }))
-      setNotification({ type: 'success', message: 'Semua data GIS berhasil dikosongkan.' })
+      setNotification({ type: 'success', message: 'Data GIS lama di browser ini berhasil dibersihkan.' })
     } catch (error) {
       setNotification({
         type: 'error',
         message: error instanceof Error
           ? error.message
-          : 'Terjadi kesalahan saat menghapus data GIS.'
+          : 'Terjadi kesalahan saat membersihkan data GIS lama.'
       })
     }
   }
@@ -327,7 +137,7 @@ function AdminDashboard() {
           </div>
           <div className="tw-flex tw-shrink-0 tw-items-center tw-gap-2 tw-rounded-full tw-border tw-border-slate-800 tw-bg-slate-900 tw-px-3 tw-py-2 tw-text-xs tw-font-medium tw-text-slate-300">
             <Database className="tw-text-indigo-300" size={15} />
-            Spreadsheet ke LocalStorage
+            Spreadsheet ke Supabase
           </div>
         </header>
 
@@ -339,7 +149,7 @@ function AdminDashboard() {
             </h2>
             <p className="tw-mt-2 tw-text-sm tw-leading-6 tw-text-slate-400">
               Pilih bidang dan file CSV atau Excel untuk memperbarui lokasi kegiatan pada peta.
-              Data akan divalidasi sebelum menggantikan data bidang tersebut.
+              Data akan divalidasi sebelum menggantikan bidang atau kategori terkait di Supabase.
             </p>
           </div>
 
@@ -369,7 +179,7 @@ function AdminDashboard() {
                   type="button"
                 >
                   <Trash2 size={14} />
-                  Kosongkan Semua Data
+                  Bersihkan Data Lokal Lama
                 </button>
               </div>
 
@@ -619,14 +429,14 @@ function AdminDashboard() {
                   <div className="tw-min-w-0">
                     <h3 className="tw-font-semibold tw-text-white">Akses dan keamanan</h3>
                     <p className="tw-mt-1.5 tw-text-sm tw-leading-6 tw-text-slate-400">
-                      Batasi halaman ini untuk admin terautentikasi dan gunakan kebijakan RLS
-                      sebelum mengizinkan penulisan ke database.
+                      Batasi akun Supabase yang dapat masuk ke admin. Kebijakan RLS hanya
+                      mengizinkan akun terautentikasi menulis dan menghapus data.
                     </p>
                   </div>
                 </div>
                 <div className="tw-mt-4 tw-flex tw-items-center tw-gap-2 tw-border-t tw-border-slate-700/80 tw-pt-4 tw-text-xs tw-text-slate-400">
                   <ShieldCheck className="tw-shrink-0 tw-text-emerald-400" size={15} />
-                  Data divalidasi sebelum disimpan di browser
+                  Data divalidasi sebelum disimpan ke Supabase
                 </div>
               </section>
             </aside>
